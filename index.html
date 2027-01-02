@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Dashboard</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;margin:25vh auto 0;max-width:30ch;padding:0 16px;text-align:center}</style>
+</head>
+<body>
+<p id="say" role="status">Opening…</p>
+<script>
+(async function () {
+  "use strict";
+  function say(text) { document.getElementById("say").textContent = text; }
+  function bytes(text) { return Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), function (c) { return c.charCodeAt(0); }); }
+  // the part after # never leaves the phone: browsers don't send it to the server
+  var key = location.hash.slice(1), good = /^[\w-]{43}$/, text;
+  try { key = good.test(key) ? key : localStorage.getItem("panel-key") || ""; } catch (e) { /* storage is off */ }
+  if (!good.test(key)) return say("This page needs your private link. On your PC run: python dashboard.py phone-page show");
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  var got;
+  try {
+    got = await fetch("page.bin", { cache: "no-store" });
+    if (!got.ok) throw new Error();
+  } catch (e) { return say("No signal, and no saved copy on this phone yet."); }
+  try {
+    var raw = new Uint8Array(await got.clone().arrayBuffer());
+    var lock = await crypto.subtle.importKey("raw", bytes(key), "AES-GCM", false, ["decrypt"]);
+    var clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(1, 13), additionalData: new TextEncoder().encode("class-dashboard phone page 1") }, lock, raw.slice(13));
+    text = await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  } catch (e) { return say("This link no longer opens the page. Scan the code on your PC again."); }
+  try { localStorage.setItem("panel-key", key); await (await caches.open("panel")).put("page.bin", got); } catch (e) { /* it only won't open without signal */ }
+  document.open();
+  document.write(text);
+  document.close();
+})();
+</script>
+</body>
+</html>
